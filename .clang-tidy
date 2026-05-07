@@ -1,0 +1,12 @@
+Checks: >
+  -*,
+  bugprone-sizeof-expression,
+  bugprone-suspicious-memset-usage,
+  bugprone-string-constructor,
+  bugprone-undefined-memory-manipulation,
+  clang-analyzer-core.*,
+  clang-analyzer-cplusplus.*,
+  clang-analyzer-deadcode.*
+WarningsAsErrors: ''
+HeaderFilterRegex: '^src/.*'
+FormatStyle: file

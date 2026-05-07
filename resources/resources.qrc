@@ -1,0 +1,6 @@
+<RCC version="1.0">
+    <qresource prefix="/">
+        <file alias="icons/app.png">icons/klipper-macro-manager.png</file>
+        <file alias="LICENSE" prefix="/">../LICENSE</file>
+    </qresource>
+</RCC>

@@ -1,0 +1,255 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      version_tag:
+        description: 'Version tag (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
+  APP_NAME: klipper-macro-manager
+  RELEASE_VERSION: ${{ github.event.inputs.version_tag || github.ref_name }}
+
+permissions:
+  contents: write   # required to create GitHub Releases
+
+jobs:
+  # ─── Linux AppImage ──────────────────────────────────────────────────────────
+  build-linux:
+    name: Build Linux AppImage (x86_64)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build pkg-config \
+            qt6-base-dev qt6-base-private-dev \
+            libgl1-mesa-dev libegl1-mesa-dev \
+            libglib2.0-dev libsecret-1-dev libsqlite3-dev \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
+            libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 \
+            libxkbcommon-x11-0 libfontconfig1
+
+      - name: Configure
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Install into AppDir
+        run: |
+          DESTDIR="$(pwd)/AppDir" cmake --install build
+
+      - name: Create AppRun
+        run: |
+          cat > AppDir/AppRun << 'EOF'
+          #!/usr/bin/env bash
+          HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+          # Let Qt auto-detect the platform theme from the system (respects user's QT_QPA_PLATFORMTHEME if set)
+          exec "${HERE}/usr/bin/klipper-macro-manager" "$@"
+          EOF
+          chmod +x AppDir/AppRun
+
+      - name: Bundle Qt libs with linuxdeploy
+        run: |
+          wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
+          chmod +x linuxdeploy*.AppImage
+          APPIMAGE_EXTRACT_AND_RUN=1 NO_STRIP=1 \
+          QMAKE=qmake6 EXTRA_QT_MODULES="waylandclient" \
+          ./linuxdeploy-x86_64.AppImage \
+            --appdir AppDir \
+            --desktop-file resources/org.klippervault.MacroUpdateManager.desktop \
+            --icon-file resources/icons/klipper-macro-manager.png \
+            --plugin qt \
+            --output appimage \
+            2>&1 | tail -20
+
+      - name: Rename artifact
+        run: |
+          version="${{ env.RELEASE_VERSION }}"
+          appimage_path="$(ls -t ./*.AppImage 2>/dev/null | head -1 || true)"
+          if [ -z "${appimage_path}" ]; then
+            echo "ERROR: No AppImage file was produced"
+            exit 1
+          fi
+          mv "${appimage_path}" "${APP_NAME}-${version}-linux-x86_64.AppImage"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: linux-appimage
+          path: '${{ env.APP_NAME }}-${{ env.RELEASE_VERSION }}-linux-x86_64.AppImage'
+          if-no-files-found: error
+
+  # ─── Windows ZIP binary (MSVC) ───────────────────────────────────────────────
+  build-windows:
+    name: Build Windows ZIP (x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Qt6
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.7.*'
+          host: windows
+          target: desktop
+          arch: win64_msvc2019_64
+          cache: true
+
+      - name: Install SQLite
+        run: |
+          $vcpkgRoot = $env:VCPKG_ROOT
+          if (-not $vcpkgRoot -and $env:VCPKG_INSTALLATION_ROOT) {
+            $vcpkgRoot = $env:VCPKG_INSTALLATION_ROOT
+          }
+
+          if (-not $vcpkgRoot) {
+            $vcpkgCmd = Get-Command vcpkg -ErrorAction SilentlyContinue
+            if ($vcpkgCmd) {
+              $vcpkgRoot = Split-Path -Parent $vcpkgCmd.Source
+            }
+          }
+
+          if (-not $vcpkgRoot) {
+            throw "Could not determine vcpkg root. Ensure vcpkg is available in PATH."
+          }
+
+          $toolchainFile = Join-Path $vcpkgRoot "scripts/buildsystems/vcpkg.cmake"
+          if (-not (Test-Path $toolchainFile)) {
+            throw "Could not find toolchain file at $toolchainFile"
+          }
+
+          vcpkg install sqlite3:x64-windows zlib:x64-windows
+          echo "VCPKG_ROOT=$vcpkgRoot" >> $env:GITHUB_ENV
+
+      - name: Configure
+        run: |
+          $toolchainFile = $env:CMAKE_TOOLCHAIN_FILE
+
+          if (-not $toolchainFile -or -not (Test-Path $toolchainFile)) {
+            $vcpkgRoot = $env:VCPKG_ROOT
+            if (-not $vcpkgRoot -and $env:VCPKG_INSTALLATION_ROOT) {
+              $vcpkgRoot = $env:VCPKG_INSTALLATION_ROOT
+            }
+
+            if (-not $vcpkgRoot) {
+              $vcpkgCmd = Get-Command vcpkg -ErrorAction SilentlyContinue
+              if ($vcpkgCmd) {
+                $vcpkgRoot = Split-Path -Parent $vcpkgCmd.Source
+              }
+            }
+
+            if (-not $vcpkgRoot) {
+              foreach ($candidate in @('C:\vcpkg', 'D:\vcpkg', 'C:\hostedtoolcache\windows\vcpkg')) {
+                if (Test-Path $candidate) {
+                  $vcpkgRoot = $candidate
+                  break
+                }
+              }
+            }
+
+            if (-not $vcpkgRoot) {
+              throw "Could not determine vcpkg root for configure step."
+            }
+
+            $toolchainFile = Join-Path $vcpkgRoot "scripts/buildsystems/vcpkg.cmake"
+          }
+
+          if (-not (Test-Path $toolchainFile)) {
+            throw "Could not find vcpkg toolchain file at $toolchainFile"
+          }
+
+          echo "Using vcpkg toolchain: $toolchainFile"
+          cmake -B build `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_TOOLCHAIN_FILE="$toolchainFile" `
+            -DCMAKE_INSTALL_PREFIX=install
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Install
+        run: cmake --install build --config Release
+
+      - name: Deploy Qt DLLs
+        run: |
+          cd install\bin
+          windeployqt --release klipper-macro-manager.exe
+
+      - name: Bundle vcpkg runtime DLLs
+        run: |
+          $vcpkgBin = Join-Path $env:VCPKG_ROOT 'installed\x64-windows\bin'
+          if (-not (Test-Path $vcpkgBin)) {
+            throw "Could not find vcpkg runtime DLL directory at $vcpkgBin"
+          }
+
+          $dlls = Get-ChildItem -Path $vcpkgBin -Filter '*.dll' | Where-Object {
+            $_.Name -eq 'sqlite3.dll' -or $_.Name -match '^z.*\.dll$'
+          }
+
+          if (-not $dlls) {
+            throw "No vcpkg runtime DLLs were found in $vcpkgBin"
+          }
+
+          Copy-Item -Force -Path $dlls.FullName -Destination install\bin\
+
+      - name: Assemble portable layout
+        run: |
+          New-Item -ItemType Directory -Force -Path portable | Out-Null
+          Copy-Item -Recurse -Force install\bin\* portable\
+          New-Item -ItemType Directory -Force -Path portable\data\.config\klipper-macro-manager | Out-Null
+          Set-Content -Path portable\portable.mode -Value "1" -Encoding ascii
+
+      - name: Create ZIP
+        run: |
+          $version = "${{ env.RELEASE_VERSION }}"
+          Compress-Archive -Path portable\* `
+            -DestinationPath "$env:APP_NAME-$version-windows-x64.zip"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: windows-zip
+          path: '*.zip'
+          if-no-files-found: error
+
+  # ─── GitHub Release ───────────────────────────────────────────────────────────
+  release:
+    name: Create GitHub Release
+    needs: [build-linux, build-windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v5
+        with:
+          path: artifacts/
+          merge-multiple: true
+
+      - name: List artifacts
+        run: ls -lh artifacts/
+
+      - name: Create Release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          version="${{ env.RELEASE_VERSION }}"
+          args=(release create "$version" artifacts/* --title "$version" --draft --generate-notes --target "$GITHUB_SHA")
+          if [[ "$version" == *-* ]]; then
+            args+=(--prerelease)
+          fi
+          gh "${args[@]}"

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Klipper Macro Update Manager
+GenericName=Klipper Macro Manager
+Comment=Manage, version, and publish Klipper printer macros via GitHub
+Icon=klipper-macro-manager
+Exec=klipper-macro-manager %u
+Categories=Utility;Development;
+Keywords=klipper;3dprinting;macro;gcode;
+StartupWMClass=klipper-macro-manager
