@@ -55,6 +55,11 @@ if ! pkg-config --exists Qt6Core 2>/dev/null && \
     echo "  WARNING: Qt6 not found via pkg-config; CMake will attempt to locate it."
 fi
 
+if [[ "${APPIMAGE}" -eq 1 ]] && ! pkg-config --exists Qt6WaylandClient 2>/dev/null; then
+    echo "  WARNING: Qt6 Wayland support is not installed; AppImage may fall back to xcb or lack native Wayland."
+    echo "           Install with: sudo apt-get install qt6-wayland-dev"
+fi
+
 if [[ "${#missing[@]}" -gt 0 ]]; then
     echo "ERROR: Missing required tools: ${missing[*]}"
     echo "Install with: sudo apt-get install cmake ninja-build pkg-config qt6-base-dev libsecret-1-dev libsqlite3-dev"
@@ -201,12 +206,7 @@ if [[ "${APPIMAGE}" -eq 1 ]]; then
     fi
 
     # Ensure AppRun exists for AppImage execution.
-    cat > "${APPDIR}/AppRun" <<'EOF'
-#!/usr/bin/env bash
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-export QT_QPA_PLATFORMTHEME="${QT_QPA_PLATFORMTHEME:-xdgdesktopportal}"
-exec "${HERE}/usr/bin/klipper-macro-manager" "$@"
-EOF
+    cp "${ROOT_DIR}/scripts/AppRun" "${APPDIR}/AppRun"
     chmod +x "${APPDIR}/AppRun"
 
     # Use extracted-run mode for downloaded AppImages to avoid FUSE dependency.

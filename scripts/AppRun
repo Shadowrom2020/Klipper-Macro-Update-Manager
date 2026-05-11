@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PLATFORM_DIRS=(
+    "${HERE}/usr/lib/qt6/plugins/platforms"
+    "${HERE}/usr/lib/plugins/platforms"
+    "${HERE}/usr/plugins/platforms"
+)
+
+has_wayland_plugin=0
+for dir in "${PLATFORM_DIRS[@]}"; do
+    if compgen -G "${dir}/libqwayland*.so" >/dev/null 2>&1; then
+        has_wayland_plugin=1
+        break
+    fi
+    if compgen -G "${dir}/libqwayland*.so.*" >/dev/null 2>&1; then
+        has_wayland_plugin=1
+        break
+    fi
+done
+
+if [[ -z "${QT_QPA_PLATFORM:-}" ]]; then
+    if [[ "${XDG_SESSION_TYPE:-}" == "wayland" || -n "${WAYLAND_DISPLAY:-}" ]]; then
+        if [[ "${has_wayland_plugin}" -eq 1 ]]; then
+            export QT_QPA_PLATFORM="wayland"
+        else
+            export QT_QPA_PLATFORM="xcb"
+        fi
+    fi
+fi
+
+export QT_QPA_PLATFORMTHEME="${QT_QPA_PLATFORMTHEME:-xdgdesktopportal}"
+exec "${HERE}/usr/bin/klipper-macro-manager" "$@"

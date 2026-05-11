@@ -33,6 +33,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             cmake ninja-build pkg-config \
             qt6-base-dev qt6-base-private-dev \
+            qt6-wayland-dev \
             libgl1-mesa-dev libegl1-mesa-dev \
             libglib2.0-dev libsecret-1-dev libsqlite3-dev \
             libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
@@ -55,12 +56,7 @@ jobs:
 
       - name: Create AppRun
         run: |
-          cat > AppDir/AppRun << 'EOF'
-          #!/usr/bin/env bash
-          HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-          # Let Qt auto-detect the platform theme from the system (respects user's QT_QPA_PLATFORMTHEME if set)
-          exec "${HERE}/usr/bin/klipper-macro-manager" "$@"
-          EOF
+          cp scripts/AppRun AppDir/AppRun
           chmod +x AppDir/AppRun
 
       - name: Bundle Qt libs with linuxdeploy
