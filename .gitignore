@@ -34,3 +34,5 @@ PROJECT_COMPLETION_SUMMARY.md
 legacy/
 *.AppImage
 tools/
+
+build-coverage/

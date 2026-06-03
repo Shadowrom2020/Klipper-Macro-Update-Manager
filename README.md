@@ -95,6 +95,35 @@ cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 ```
 
+## Tests
+
+Run all tests with CTest:
+
+```bash
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+```
+
+Run a single test target:
+
+```bash
+ctest --test-dir build -R kmm-project-manager-test --output-on-failure
+```
+
+### Scoped Coverage (core + persistence)
+
+Install `gcovr`, then configure a coverage build and run the scoped coverage target:
+
+```bash
+cmake -B build-coverage -G Ninja -DCMAKE_BUILD_TYPE=Debug -DKMM_ENABLE_COVERAGE=ON
+cmake --build build-coverage --parallel
+cmake --build build-coverage --target coverage-core-persistence
+```
+
+The `coverage-core-persistence` target runs tests and fails if line coverage for
+`src/core` and `src/persistence` drops below 80%.
+
 ## Local Quality Checks
 
 Run linting and static analysis before opening a PR:

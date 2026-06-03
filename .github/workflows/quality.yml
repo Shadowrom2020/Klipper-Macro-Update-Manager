@@ -43,3 +43,34 @@ jobs:
 
       - name: Static analysis (clang-tidy + cppcheck)
         run: ./scripts/analyze.sh build
+
+  coverage:
+    name: Coverage (core + persistence)
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build pkg-config \
+            gcovr \
+            qt6-base-dev qt6-base-private-dev \
+            libgl1-mesa-dev libegl1-mesa-dev \
+            libsqlite3-dev libsecret-1-dev
+
+      - name: Configure (Debug with coverage)
+        run: |
+          cmake -B build -S . \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DKMM_ENABLE_COVERAGE=ON
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Coverage (core + persistence >= 80%)
+        run: cmake --build build --target coverage-core-persistence

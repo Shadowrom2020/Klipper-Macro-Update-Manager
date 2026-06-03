@@ -10,6 +10,19 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
+include(CTest)
+
+option(KMM_ENABLE_COVERAGE "Enable coverage instrumentation for GCC/Clang builds" OFF)
+
+if(KMM_ENABLE_COVERAGE)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        add_compile_options(-O0 -g --coverage)
+        add_link_options(--coverage)
+    else()
+        message(WARNING "KMM_ENABLE_COVERAGE is ON, but compiler '${CMAKE_CXX_COMPILER_ID}' is not supported for this coverage configuration.")
+    endif()
+endif()
+
 # ── Dependencies ─────────────────────────────────────────────────────────────
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network)
 find_package(SQLite3 REQUIRED)
@@ -129,6 +142,34 @@ endif()
 if(WIN32)
     set_target_properties(klipper-macro-manager PROPERTIES WIN32_EXECUTABLE TRUE)
     target_link_libraries(klipper-macro-manager PRIVATE crypt32 advapi32)
+endif()
+
+# ── Tests ─────────────────────────────────────────────────────────────────────
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+
+    if(KMM_ENABLE_COVERAGE)
+        find_program(GCOVR_EXECUTABLE gcovr)
+        if(GCOVR_EXECUTABLE)
+            add_custom_target(coverage-core-persistence
+                COMMAND ${CMAKE_CTEST_COMMAND} --test-dir ${CMAKE_BINARY_DIR} --output-on-failure
+                COMMAND ${GCOVR_EXECUTABLE}
+                    --root ${CMAKE_SOURCE_DIR}
+                    --object-directory ${CMAKE_BINARY_DIR}
+                    --filter ${CMAKE_SOURCE_DIR}/src/core
+                    --filter ${CMAKE_SOURCE_DIR}/src/persistence
+                    --exclude ${CMAKE_SOURCE_DIR}/tests
+                    --exclude ${CMAKE_BINARY_DIR}
+                    --txt
+                    --print-summary
+                    --fail-under-line 80
+                WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+                COMMENT "Run tests and generate scoped core/persistence coverage report"
+            )
+        else()
+            message(WARNING "gcovr not found. Install gcovr to enable coverage-core-persistence target.")
+        endif()
+    endif()
 endif()
 
 # ── Install ───────────────────────────────────────────────────────────────────
