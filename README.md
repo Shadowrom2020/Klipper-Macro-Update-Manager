@@ -2,8 +2,6 @@
 
 Cross-platform desktop application for creating, validating, versioning, and publishing Klipper macro bundles.
 
-This repository now uses a modern C++20 + Qt 6 codebase at the repository root. The original Python/PySide implementation is preserved under `legacy/` for reference.
-
 ## Highlights
 
 - C++20 + Qt 6 desktop application (Linux, Windows, macOS)
