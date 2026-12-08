@@ -167,9 +167,17 @@ bool MacroExporter::exportCompiledCfg(const QList<Macro>& macros, const QString&
 
         for (const auto& m : list) {
             if (!m.description.isEmpty()) {
-                out << "# --------------------------------------------------\n"
-                    << "# " << m.description << "\n"
-                    << "# --------------------------------------------------\n";
+                out << "# --------------------------------------------------\n";
+                // Prefix every line so multi-line descriptions stay valid comments.
+                const QStringList lines =
+                    m.description.split(QRegularExpression("\\r\\n|\\r|\\n"));
+                for (const auto& line : lines) {
+                    if (line.trimmed().isEmpty())
+                        out << "#\n";
+                    else
+                        out << "# " << line << "\n";
+                }
+                out << "# --------------------------------------------------\n";
             }
             out << m.gcodeContent << "\n\n";
         }

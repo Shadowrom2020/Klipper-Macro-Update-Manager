@@ -18,6 +18,7 @@ class ImportExportTest : public QObject {
     void importCfg_extractsMacros();
     void importFromDirectory_collectsByPattern();
     void exportCompiledCfg_groupsAndSortsMacros();
+    void exportCompiledCfg_commentsMultiLineDescription();
 };
 
 void ImportExportTest::importJson_readsMacro() {
@@ -125,6 +126,31 @@ void ImportExportTest::exportCompiledCfg_groupsAndSortsMacros() {
     QVERIFY(content.contains("# Printer: ACME ModelX"));
     QVERIFY(content.contains("# Category: Printing"));
     QVERIFY(content.indexOf("A_MACRO") < content.indexOf("B_MACRO"));
+}
+
+void ImportExportTest::exportCompiledCfg_commentsMultiLineDescription() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    kmm::Macro m;
+    m.macroName = "MULTI";
+    m.category = "Printing";
+    m.description = "First line\nSecond line\r\n\nFourth line";
+    m.gcodeContent = "[gcode_macro MULTI]\ngcode:\n  M117 M";
+
+    const QString outPath = dir.filePath("compiled.cfg");
+    QVERIFY(kmm::MacroExporter::exportCompiledCfg({m}, outPath, {}, {}));
+
+    QFile out(outPath);
+    QVERIFY(out.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QString content = QString::fromUtf8(out.readAll());
+
+    QVERIFY(content.contains("# First line\n# Second line\n#\n# Fourth line\n"));
+    // Every line before the macro section must be a comment or blank.
+    const QString header = content.left(content.indexOf("[gcode_macro MULTI]"));
+    for (const auto& line : header.split('\n')) {
+        QVERIFY2(line.isEmpty() || line.startsWith('#'), qPrintable(line));
+    }
 }
 
 } // namespace
