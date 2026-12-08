@@ -16,8 +16,8 @@
 #endif
 
 int main(int argc, char* argv[]) {
-    QString databasePath;
 #ifdef Q_OS_WIN
+    QString databasePath;
     wchar_t modulePath[MAX_PATH] = {};
     const DWORD modulePathLen = GetModuleFileNameW(nullptr, modulePath, MAX_PATH);
 
