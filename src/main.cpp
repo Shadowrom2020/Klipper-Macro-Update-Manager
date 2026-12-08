@@ -44,7 +44,7 @@ int main(int argc, char* argv[]) {
 
     QApplication app(argc, argv);
     app.setApplicationName("Klipper Macro Update Manager");
-    app.setApplicationVersion("1.0.2");
+    app.setApplicationVersion("1.0.3");
     app.setOrganizationName("KlipperVault");
     app.setOrganizationDomain("org.klippervault");
 
