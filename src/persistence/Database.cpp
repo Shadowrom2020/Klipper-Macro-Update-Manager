@@ -4,7 +4,6 @@
 #include "persistence/Database.h"
 
 #include <QDir>
-#include <QStandardPaths>
 #include <stdexcept>
 #include <utility>
 
@@ -25,9 +24,8 @@ static void checkSqlite(int rc, sqlite3* db, const char* context) {
 // ── ctor / dtor ───────────────────────────────────────────────────────────────
 Database::Database(const QString& path) {
     if (path.isEmpty()) {
-        QString configDir = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
         // Honour the same conventional directory the Python app uses.
-        configDir = QDir::homePath() + "/.config/klipper-macro-manager";
+        const QString configDir = QDir::homePath() + "/.config/klipper-macro-manager";
         QDir().mkpath(configDir);
         m_path = configDir + "/macro_manager.db";
     } else {

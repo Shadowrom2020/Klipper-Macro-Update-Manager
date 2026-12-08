@@ -338,8 +338,8 @@ int ProjectManager::guessAndApplyCategoriesForAll() {
     auto* stmt = prepare(m_db.handle(), "SELECT id, project_id, macro_name FROM macros"
                                         " WHERE category IS NULL OR TRIM(category)=''");
     struct Row {
-        int id;
-        int projectId;
+        int id = 0;
+        int projectId = 0;
         QString macroName;
     };
     QList<Row> rows;

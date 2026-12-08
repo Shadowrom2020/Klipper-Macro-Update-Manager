@@ -16,8 +16,8 @@
 #endif
 
 int main(int argc, char* argv[]) {
-    QString databasePath;
 #ifdef Q_OS_WIN
+    QString databasePath;
     wchar_t modulePath[MAX_PATH] = {};
     const DWORD modulePathLen = GetModuleFileNameW(nullptr, modulePath, MAX_PATH);
 
@@ -44,7 +44,7 @@ int main(int argc, char* argv[]) {
 
     QApplication app(argc, argv);
     app.setApplicationName("Klipper Macro Update Manager");
-    app.setApplicationVersion("1.0.2");
+    app.setApplicationVersion("1.0.3");
     app.setOrganizationName("KlipperVault");
     app.setOrganizationDomain("org.klippervault");
 

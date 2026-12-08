@@ -227,7 +227,6 @@ void PRWorkflow::uploadFiles(GitHubClient& client, const QString& repoFull,
 PRResult PRWorkflow::openPR(GitHubClient& client, const QString& targetRepo,
                             const QString& forkOwner, const QString& branchName,
                             const QString& title, const QString& body, bool draft) {
-    QString targetOwner = targetRepo.split('/').first();
     QJsonObject prBody;
     prBody["title"] = title;
     prBody["body"] = body;
