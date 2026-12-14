@@ -17,7 +17,7 @@ class ImportExportTest : public QObject {
     void importJson_rejectsInvalidDocument();
     void importCfg_extractsMacros();
     void importFromDirectory_collectsByPattern();
-    void exportCompiledCfg_groupsAndSortsMacros();
+    void exportCompiledCfg_groupsAndKeepsOrder();
     void exportCompiledCfg_commentsMultiLineDescription();
 };
 
@@ -102,7 +102,7 @@ void ImportExportTest::importFromDirectory_collectsByPattern() {
     QCOMPARE(jsonMacros[0].macroName, QString("B"));
 }
 
-void ImportExportTest::exportCompiledCfg_groupsAndSortsMacros() {
+void ImportExportTest::exportCompiledCfg_groupsAndKeepsOrder() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
 
@@ -125,7 +125,8 @@ void ImportExportTest::exportCompiledCfg_groupsAndSortsMacros() {
 
     QVERIFY(content.contains("# Printer: ACME ModelX"));
     QVERIFY(content.contains("# Category: Printing"));
-    QVERIFY(content.indexOf("A_MACRO") < content.indexOf("B_MACRO"));
+    // the order given (the user's order in the tree), not alphabetical
+    QVERIFY(content.indexOf("B_MACRO") < content.indexOf("A_MACRO"));
 }
 
 void ImportExportTest::exportCompiledCfg_commentsMultiLineDescription() {

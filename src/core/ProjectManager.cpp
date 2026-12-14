@@ -84,6 +84,11 @@ Macro ProjectManager::rowToMacro(sqlite3_stmt* stmt) {
     m.version = colText(stmt, 7);
     m.createdAt = colDateTime(stmt, 8);
     m.modifiedAt = colDateTime(stmt, 9);
+    m.minFreedi = colText(stmt, 10);
+    m.sortOrder = sqlite3_column_int(stmt, 11);
+    m.publishedChecksum = colText(stmt, 12);
+    m.publishedVersion = colText(stmt, 13);
+    m.previousChecksums = colText(stmt, 14).split('\n', Qt::SkipEmptyParts);
     return m;
 }
 
@@ -176,8 +181,9 @@ int ProjectManager::createMacro(int projectId, const QString& macroName,
     const char* sql =
         "INSERT INTO macros"
         " (project_id,macro_name,gcode_content,source_file,category,description,version,"
-        "  created_at,modified_at)"
-        " VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)";
+        "  created_at,modified_at,sort_order)"
+        " VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,"
+        "  (SELECT COALESCE(MAX(sort_order)+1,0) FROM macros WHERE project_id=?1))";
     auto* stmt = prepare(m_db.handle(), sql);
     bindInt(stmt, 1, projectId);
     bindText(stmt, 2, macroName);
@@ -201,7 +207,8 @@ std::optional<Macro> ProjectManager::getMacro(int macroId) {
     auto* stmt =
         prepare(m_db.handle(),
                 "SELECT id,project_id,macro_name,gcode_content,source_file,category,description,"
-                "version,created_at,modified_at"
+                "version,created_at,modified_at,min_freedi,sort_order,published_checksum,"
+                "published_version,previous_checksums"
                 " FROM macros WHERE id=?");
     bindInt(stmt, 1, macroId);
     std::optional<Macro> result;
@@ -215,8 +222,13 @@ QList<Macro> ProjectManager::listMacros(int projectId) {
     auto* stmt =
         prepare(m_db.handle(),
                 "SELECT id,project_id,macro_name,gcode_content,source_file,category,description,"
-                "version,created_at,modified_at"
-                " FROM macros WHERE project_id=? ORDER BY created_at DESC");
+                "version,created_at,modified_at,min_freedi,sort_order,published_checksum,"
+                "published_version,previous_checksums"
+                " FROM macros WHERE project_id=?"
+                // categories in their order, uncategorized last, then the macro order
+                " ORDER BY COALESCE((SELECT c.sort_order FROM categories c"
+                "                    WHERE c.name = TRIM(macros.category)), 2147483647),"
+                " sort_order, id");
     bindInt(stmt, 1, projectId);
     QList<Macro> list;
     while (sqlite3_step(stmt) == SQLITE_ROW)
@@ -282,7 +294,8 @@ bool ProjectManager::deleteMacro(int macroId) {
 
 // ── Categories ────────────────────────────────────────────────────────────────
 QStringList ProjectManager::listCategories() {
-    auto* stmt = prepare(m_db.handle(), "SELECT name FROM categories ORDER BY LOWER(name), name");
+    auto* stmt = prepare(m_db.handle(),
+                         "SELECT name FROM categories ORDER BY sort_order, LOWER(name), name");
     QStringList list;
     while (sqlite3_step(stmt) == SQLITE_ROW)
         list.append(colText(stmt, 0));
@@ -294,7 +307,9 @@ void ProjectManager::addCategory(const QString& category) {
     QString value = category.trimmed();
     if (value.isEmpty())
         return;
-    auto* stmt = prepare(m_db.handle(), "INSERT OR IGNORE INTO categories (name) VALUES (?)");
+    auto* stmt = prepare(m_db.handle(),
+                         "INSERT OR IGNORE INTO categories (name, sort_order)"
+                         " VALUES (?1, (SELECT COALESCE(MAX(sort_order)+1,0) FROM categories))");
     bindText(stmt, 1, value);
     sqlite3_step(stmt);
     sqlite3_finalize(stmt);
@@ -331,6 +346,113 @@ std::optional<QString> ProjectManager::guessCategoryForMacro(const QString& macr
     }
     sqlite3_finalize(stmt);
     return result;
+}
+
+void ProjectManager::setCategoryOrder(const QStringList& names) {
+    m_db.exec("BEGIN");
+    try {
+        int order = 0;
+        for (const QString& name : names) {
+            addCategory(name);
+            auto* stmt = prepare(m_db.handle(), "UPDATE categories SET sort_order=? WHERE name=?");
+            bindInt(stmt, 1, order++);
+            bindText(stmt, 2, name.trimmed());
+            sqlite3_step(stmt);
+            sqlite3_finalize(stmt);
+        }
+        m_db.exec("COMMIT");
+    } catch (...) {
+        m_db.exec("ROLLBACK");
+        throw;
+    }
+}
+
+bool ProjectManager::renameCategory(const QString& oldName, const QString& newName) {
+    const QString from = oldName.trimmed();
+    const QString to = newName.trimmed();
+    validateMacroMetadata(to, {});
+    if (from.isEmpty() || to.isEmpty() || from == to)
+        return false;
+    if (listCategories().contains(to))
+        throw std::runtime_error(QString("Category '%1' already exists").arg(to).toStdString());
+    auto* stmt = prepare(m_db.handle(), "UPDATE categories SET name=? WHERE name=?");
+    bindText(stmt, 1, to);
+    bindText(stmt, 2, from);
+    sqlite3_step(stmt);
+    const bool renamed = sqlite3_changes(m_db.handle()) > 0;
+    sqlite3_finalize(stmt);
+    stmt = prepare(m_db.handle(), "UPDATE macros SET category=?, modified_at=CURRENT_TIMESTAMP"
+                                  " WHERE TRIM(category)=?");
+    bindText(stmt, 1, to);
+    bindText(stmt, 2, from);
+    sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    return renamed;
+}
+
+bool ProjectManager::deleteCategory(const QString& name) {
+    const QString value = name.trimmed();
+    auto* stmt = prepare(m_db.handle(), "UPDATE macros SET category=NULL,"
+                                        " modified_at=CURRENT_TIMESTAMP WHERE TRIM(category)=?");
+    bindText(stmt, 1, value);
+    sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    stmt = prepare(m_db.handle(), "DELETE FROM categories WHERE name=?");
+    bindText(stmt, 1, value);
+    sqlite3_step(stmt);
+    const bool deleted = sqlite3_changes(m_db.handle()) > 0;
+    sqlite3_finalize(stmt);
+    return deleted;
+}
+
+void ProjectManager::placeMacros(const QList<QPair<int, QString>>& macrosInOrder) {
+    m_db.exec("BEGIN");
+    try {
+        int order = 0;
+        for (const auto& [macroId, category] : macrosInOrder) {
+            addCategory(category);
+            // category changes count as a modification, a new position does not
+            auto* stmt =
+                prepare(m_db.handle(), "UPDATE macros SET sort_order=?,"
+                                       " modified_at=CASE WHEN COALESCE(TRIM(category),'')=?"
+                                       "  THEN modified_at ELSE CURRENT_TIMESTAMP END,"
+                                       " category=NULLIF(?, '') WHERE id=?");
+            bindInt(stmt, 1, order++);
+            bindText(stmt, 2, category.trimmed());
+            bindText(stmt, 3, category.trimmed());
+            bindInt(stmt, 4, macroId);
+            sqlite3_step(stmt);
+            sqlite3_finalize(stmt);
+        }
+        m_db.exec("COMMIT");
+    } catch (...) {
+        m_db.exec("ROLLBACK");
+        throw;
+    }
+}
+
+void ProjectManager::setMinFreedi(int macroId, const QString& minFreedi) {
+    auto* stmt = prepare(m_db.handle(), "UPDATE macros SET min_freedi=NULLIF(?, ''),"
+                                        " modified_at=CURRENT_TIMESTAMP WHERE id=?");
+    bindText(stmt, 1, minFreedi.trimmed());
+    bindInt(stmt, 2, macroId);
+    sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+}
+
+void ProjectManager::setPublishedState(int macroId, const QString& checksum, const QString& version,
+                                       const QStringList& previousChecksums,
+                                       const QString& minFreedi) {
+    auto* stmt =
+        prepare(m_db.handle(), "UPDATE macros SET published_checksum=?, published_version=?,"
+                               " previous_checksums=?, min_freedi=NULLIF(?, '') WHERE id=?");
+    bindText(stmt, 1, checksum);
+    bindText(stmt, 2, version);
+    bindText(stmt, 3, previousChecksums.join('\n'));
+    bindText(stmt, 4, minFreedi.trimmed());
+    bindInt(stmt, 5, macroId);
+    sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
 }
 
 int ProjectManager::guessAndApplyCategoriesForAll() {

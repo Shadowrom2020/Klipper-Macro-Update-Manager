@@ -14,7 +14,7 @@ namespace kmm {
 /// Token is stored in the OS keyring; metadata (username, target_repo) in SQLite.
 class GitHubAuthManager {
   public:
-    static constexpr const char* DEFAULT_TARGET_REPO = "Shadowrom2020/FreeDi-Macro-Updates";
+    static constexpr const char* DEFAULT_TARGET_REPO = "Phil1988/FreeDi-Macro-Updates";
     static constexpr const char* TOKEN_KEY_PREFIX = "github-access-token";
 
     explicit GitHubAuthManager(Database& db);

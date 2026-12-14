@@ -4,6 +4,7 @@
 #pragma once
 #include <QDateTime>
 #include <QString>
+#include <QStringList>
 #include <optional>
 
 namespace kmm {
@@ -31,6 +32,15 @@ struct Macro {
     QString version{"1.0.0"};
     QDateTime createdAt;
     QDateTime modifiedAt;
+    /// Lowest FreeDi version the text works with ("3.00"); empty for any.
+    QString minFreedi;
+    /// Position in the project tree (within its category) and in the manifest.
+    int sortOrder{0};
+    /// State of the macro in the repository as last synced or published. Needed to carry
+    /// previous_checksums and to give a changed text a new version, also for a ZIP export.
+    QString publishedChecksum;
+    QString publishedVersion;
+    QStringList previousChecksums;
 };
 
 // ── ValidationError ──────────────────────────────────────────────────────────
@@ -60,10 +70,18 @@ struct ManifestEntry {
     QString file;
     QString category;
     QString description;
+    /// "gcode_macro" or "delayed_gcode" (field "type").
+    QString type{"gcode_macro"};
+    QString minFreedi;
+    QString checksum;
+    /// Earlier official checksums. hasPreviousChecksums tells "empty list" from "no field":
+    /// the updater only trusts the list when the field is present.
+    QStringList previousChecksums;
+    bool hasPreviousChecksums{false};
 };
 
 struct Manifest {
-    QString manifestVersion{"1"};
+    QString manifestVersion{"2"};
     QString vendor;
     QString model;
     QDateTime updated;

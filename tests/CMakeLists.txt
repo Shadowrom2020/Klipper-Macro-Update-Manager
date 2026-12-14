@@ -42,12 +42,20 @@ kmm_add_qt_test(kmm-manifest-manager-test
     SOURCES
         manifest_manager_test.cpp
         ${CMAKE_SOURCE_DIR}/src/core/ManifestManager.cpp
+        ${CMAKE_SOURCE_DIR}/src/core/MacroText.cpp
+)
+
+kmm_add_qt_test(kmm-macro-text-test
+    SOURCES
+        macro_text_test.cpp
+        ${CMAKE_SOURCE_DIR}/src/core/MacroText.cpp
 )
 
 kmm_add_qt_test(kmm-import-export-test
     SOURCES
         import_export_test.cpp
         ${CMAKE_SOURCE_DIR}/src/core/ImportExport.cpp
+        ${CMAKE_SOURCE_DIR}/src/core/MacroText.cpp
 )
 
 kmm_add_qt_test(kmm-database-test
@@ -66,3 +74,19 @@ kmm_add_qt_test(kmm-project-manager-test
     LIBS
         ${SQLITE_LINK_LIB}
 )
+
+find_package(Qt6 REQUIRED COMPONENTS Widgets)
+kmm_add_qt_test(kmm-project-explorer-test
+    SOURCES
+        project_explorer_test.cpp
+        ${CMAKE_SOURCE_DIR}/src/ui/ProjectExplorer.h
+        ${CMAKE_SOURCE_DIR}/src/ui/ProjectExplorer.cpp
+        ${CMAKE_SOURCE_DIR}/src/core/ProjectManager.cpp
+        ${CMAKE_SOURCE_DIR}/src/persistence/Database.cpp
+    LIBS
+        Qt6::Widgets
+        ${SQLITE_LINK_LIB}
+)
+set_tests_properties(kmm-project-explorer-test PROPERTIES
+    LABELS "ui"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

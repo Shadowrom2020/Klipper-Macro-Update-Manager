@@ -13,12 +13,14 @@ RequiredHeaderValidator::RequiredHeaderValidator()
 
 QList<ValidationError> RequiredHeaderValidator::validate(const QString& macroName,
                                                          const QString& gcodeContent) const {
-    static QRegularExpression re(R"(\[gcode_macro\s+\w+\])",
+    static QRegularExpression re(R"(\[(gcode_macro|delayed_gcode)\s+\w+\])",
                                  QRegularExpression::CaseInsensitiveOption);
     if (!re.match(gcodeContent).hasMatch()) {
         return {ValidationError{
             m_ruleId, m_severity,
-            QString("Macro '%1' is missing [gcode_macro ...] header").arg(macroName), 1}};
+            QString("Macro '%1' is missing [gcode_macro ...] or [delayed_gcode ...] header")
+                .arg(macroName),
+            1}};
     }
     return {};
 }

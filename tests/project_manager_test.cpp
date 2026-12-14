@@ -5,6 +5,7 @@
 
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
+#include <sqlite3.h>
 
 namespace {
 
@@ -20,7 +21,17 @@ class ProjectManagerTest : public QObject {
     void noOpUpdates_andMissingRows();
     void categories_areTrimmedAndSorted();
     void categoryGuessing_returnsEmptyForBlankOrUnknown();
+    void categories_keepUserOrderRenameAndDelete();
+    void macros_listInCategoryAndUserOrder();
+    void publishedState_roundTrips();
+    void migration_keepsPreviousOrder();
 };
+
+const char* macroText(const char* name) {
+    static QByteArray buffer;
+    buffer = QByteArray("[gcode_macro ") + name + "]\ngcode:\n  G28\n";
+    return buffer.constData();
+}
 
 void ProjectManagerTest::projectCrud_andDuplicateName() {
     QTemporaryDir dir;
@@ -199,9 +210,117 @@ void ProjectManagerTest::categories_areTrimmedAndSorted() {
 
     const QStringList categories = pm.listCategories();
 
+    // creation order until the user arranges them
     QCOMPARE(categories.size(), 2);
-    QCOMPARE(categories[0], QString("motion"));
-    QCOMPARE(categories[1], QString("Printing"));
+    QCOMPARE(categories[0], QString("Printing"));
+    QCOMPARE(categories[1], QString("motion"));
+}
+
+void ProjectManagerTest::categories_keepUserOrderRenameAndDelete() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    kmm::Database db(dir.filePath("db.sqlite"));
+    kmm::ProjectManager pm(db);
+    const int p = pm.createProject("P", "", "freedi", "x-max3");
+    const int a = pm.createMacro(p, "LOAD", macroText("LOAD"), "macros.cfg", "Basic");
+
+    pm.setCategoryOrder({"Start Macros", "Basic"});
+    QCOMPARE(pm.listCategories(), QStringList({"Start Macros", "Basic"}));
+
+    QVERIFY(pm.renameCategory("Basic", "Basic Macros"));
+    QCOMPARE(pm.listCategories(), QStringList({"Start Macros", "Basic Macros"}));
+    QCOMPARE(pm.getMacro(a)->category, QString("Basic Macros"));
+
+    bool clashThrown = false;
+    try {
+        pm.renameCategory("Basic Macros", "Start Macros");
+    } catch (const std::runtime_error&) {
+        clashThrown = true;
+    }
+    QVERIFY(clashThrown);
+
+    QVERIFY(pm.deleteCategory("Basic Macros"));
+    QCOMPARE(pm.listCategories(), QStringList({"Start Macros"}));
+    QVERIFY(pm.getMacro(a)->category.isEmpty());
+}
+
+void ProjectManagerTest::macros_listInCategoryAndUserOrder() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    kmm::Database db(dir.filePath("db.sqlite"));
+    kmm::ProjectManager pm(db);
+    const int p = pm.createProject("P", "", "freedi", "x-max3");
+    const int load = pm.createMacro(p, "LOAD", macroText("LOAD"));
+    const int unload = pm.createMacro(p, "UNLOAD", macroText("UNLOAD"));
+    const int start = pm.createMacro(p, "PRINT_START", macroText("PRINT_START"));
+    const int loose = pm.createMacro(p, "LOOSE", macroText("LOOSE"));
+
+    pm.setCategoryOrder({"Start Macros", "Basic Macros"});
+    pm.placeMacros({{loose, ""}, {unload, "Basic Macros"}, {load, "Basic Macros"},
+                    {start, "Start Macros"}});
+
+    QStringList names;
+    for (const auto& m : pm.listMacros(p))
+        names << m.macroName;
+    // categories in their order, inside each the placed order, uncategorized last
+    QCOMPARE(names, QStringList({"PRINT_START", "UNLOAD", "LOAD", "LOOSE"}));
+}
+
+void ProjectManagerTest::publishedState_roundTrips() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    kmm::Database db(dir.filePath("db.sqlite"));
+    kmm::ProjectManager pm(db);
+    const int p = pm.createProject("P", "", "freedi", "x-max3");
+    const int m = pm.createMacro(p, "A", macroText("A"));
+
+    pm.setPublishedState(m, "sum", "2026-12-12", {"one", "two"}, "3.00");
+
+    const auto macro = pm.getMacro(m);
+    QCOMPARE(macro->publishedChecksum, QString("sum"));
+    QCOMPARE(macro->publishedVersion, QString("2026-12-12"));
+    QCOMPARE(macro->previousChecksums, QStringList({"one", "two"}));
+    QCOMPARE(macro->minFreedi, QString("3.00"));
+    pm.setMinFreedi(m, "");
+    QVERIFY(pm.getMacro(m)->minFreedi.isEmpty());
+}
+
+void ProjectManagerTest::migration_keepsPreviousOrder() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath("old.sqlite");
+    {
+        // database of version 1.0.3: no sort_order yet, listed newest first
+        sqlite3* raw = nullptr;
+        QCOMPARE(sqlite3_open(path.toUtf8().constData(), &raw), SQLITE_OK);
+        const char* sql =
+            "CREATE TABLE projects (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,"
+            " description TEXT, vendor TEXT NOT NULL, model TEXT NOT NULL,"
+            " created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
+            " last_modified TIMESTAMP DEFAULT CURRENT_TIMESTAMP);"
+            "CREATE TABLE macros (id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL,"
+            " macro_name TEXT NOT NULL, gcode_content TEXT NOT NULL,"
+            " source_file TEXT DEFAULT 'macros.cfg', category TEXT, description TEXT,"
+            " version TEXT DEFAULT '1.0.0', created_at TIMESTAMP, modified_at TIMESTAMP,"
+            " UNIQUE(project_id, macro_name));"
+            "CREATE TABLE categories (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,"
+            " created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);"
+            "INSERT INTO projects (name, vendor, model) VALUES ('P', 'v', 'm');"
+            "INSERT INTO macros (project_id, macro_name, gcode_content, created_at) VALUES"
+            " (1, 'OLDEST', 'x', '2026-01-01 00:00:00'), (1, 'NEWEST', 'x', '2026-03-01 00:00:00'),"
+            " (1, 'MIDDLE', 'x', '2026-02-01 00:00:00');"
+            "INSERT INTO categories (name) VALUES ('b'), ('A');";
+        QCOMPARE(sqlite3_exec(raw, sql, nullptr, nullptr, nullptr), SQLITE_OK);
+        sqlite3_close(raw);
+    }
+    kmm::Database db(path);
+    kmm::ProjectManager pm(db);
+
+    QStringList names;
+    for (const auto& m : pm.listMacros(1))
+        names << m.macroName;
+    QCOMPARE(names, QStringList({"NEWEST", "MIDDLE", "OLDEST"}));
+    QCOMPARE(pm.listCategories(), QStringList({"A", "b"}));
 }
 
 void ProjectManagerTest::categoryGuessing_returnsEmptyForBlankOrUnknown() {

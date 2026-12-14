@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "core/ImportExport.h"
+#include "core/MacroText.h"
 
 #include <QDir>
 #include <QFile>
@@ -11,6 +12,7 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QTextStream>
+#include <algorithm>
 #include <map>
 
 namespace kmm {
@@ -53,58 +55,23 @@ QList<Macro> MacroImporter::importCfg(const QString& filePath) {
     QFile f(filePath);
     if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
         return {};
-
-    QList<Macro> macros;
-    QString currentName;
-    QStringList currentLines;
     QFileInfo fi(filePath);
 
-    static QRegularExpression sectionRe(R"(\[(gcode_macro|delayed_gcode)\s+(\w+)\])",
-                                        QRegularExpression::CaseInsensitiveOption);
-    static QRegularExpression anySectionRe(R"(^\[)");
-
-    QTextStream in(&f);
-    while (!in.atEnd()) {
-        QString line = in.readLine();
-
-        if (line.trimmed().startsWith('[')) {
-            // Save the current macro if we have one.
-            if (!currentName.isEmpty() && !currentLines.isEmpty()) {
-                QString text = currentLines.join('\n').trimmed();
-                if (text.length() > 20) {
-                    Macro m;
-                    m.macroName = currentName;
-                    m.gcodeContent = text;
-                    m.sourceFile = fi.fileName();
-                    m.version = "1.0.0";
-                    macros.append(m);
-                }
-            }
-
-            auto match = sectionRe.match(line);
-            if (match.hasMatch()) {
-                currentName = match.captured(2);
-                currentLines = {line};
-            } else {
-                currentName.clear();
-                currentLines.clear();
-            }
-        } else if (!currentName.isEmpty()) {
-            currentLines.append(line);
-        }
-    }
-
-    // Flush last macro.
-    if (!currentName.isEmpty() && !currentLines.isEmpty()) {
-        QString text = currentLines.join('\n').trimmed();
-        if (text.length() > 20) {
-            Macro m;
-            m.macroName = currentName;
-            m.gcodeContent = text;
-            m.sourceFile = fi.fileName();
-            m.version = "1.0.0";
-            macros.append(m);
-        }
+    // Same section rule as the macro updater: a macro keeps its comment block, a banner
+    // above it gives the category. Splitting differently would make every imported macro
+    // look changed to the updater.
+    QList<Macro> macros;
+    for (const auto& section : macro_text::split(QString::fromUtf8(f.readAll()))) {
+        if (section.text.trimmed().length() <= 20)
+            continue;
+        Macro m;
+        m.macroName = section.name;
+        m.gcodeContent = section.text;
+        m.sourceFile = fi.fileName();
+        m.category = section.category;
+        m.description = section.description;
+        m.version = "1.0.0";
+        macros.append(m);
     }
     return macros;
 }
@@ -131,11 +98,17 @@ QList<Macro> MacroImporter::importFromDirectory(const QString& dirPath, const QS
 // ── MacroExporter ─────────────────────────────────────────────────────────────
 bool MacroExporter::exportCompiledCfg(const QList<Macro>& macros, const QString& outputPath,
                                       const QString& vendor, const QString& model) {
-    // Group by category
-    std::map<QString, QList<Macro>> grouped;
+    // Group by category in the order given: the caller passes the order the user arranged
+    // in the project tree (ProjectManager::listMacros).
+    QList<QPair<QString, QList<Macro>>> grouped;
     for (const auto& m : macros) {
         QString cat = m.category.trimmed().isEmpty() ? "Uncategorized" : m.category.trimmed();
-        grouped[cat].append(m);
+        auto it = std::find_if(grouped.begin(), grouped.end(),
+                               [&cat](const auto& g) { return g.first == cat; });
+        if (it == grouped.end())
+            grouped.append({cat, {m}});
+        else
+            it->second.append(m);
     }
 
     QFile f(outputPath);
@@ -154,19 +127,14 @@ bool MacroExporter::exportCompiledCfg(const QList<Macro>& macros, const QString&
     }
     out << "# ==================================================\n\n";
 
-    for (auto& [category, list] : grouped) {
-        // Sort by category key (std::map is already sorted).
+    for (const auto& [category, list] : grouped) {
         out << "# ==================================================\n"
             << "# Category: " << category << "\n"
             << "# ==================================================\n\n";
 
-        // Sort macros within category alphabetically.
-        std::sort(list.begin(), list.end(), [](const Macro& a, const Macro& b) {
-            return a.macroName.compare(b.macroName, Qt::CaseInsensitive) < 0;
-        });
-
         for (const auto& m : list) {
-            if (!m.description.isEmpty()) {
+            // A macro imported with its comment block already carries its description.
+            if (!m.description.isEmpty() && !m.gcodeContent.startsWith('#')) {
                 out << "# --------------------------------------------------\n";
                 // Prefix every line so multi-line descriptions stay valid comments.
                 const QStringList lines = m.description.split(QRegularExpression("\\r\\n|\\r|\\n"));
@@ -178,7 +146,7 @@ bool MacroExporter::exportCompiledCfg(const QList<Macro>& macros, const QString&
                 }
                 out << "# --------------------------------------------------\n";
             }
-            out << m.gcodeContent << "\n\n";
+            out << m.gcodeContent.trimmed() << "\n\n";
         }
     }
     return true;

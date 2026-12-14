@@ -22,6 +22,8 @@ class PropertiesPanel : public QWidget {
                   const QString& version, const QString& createdAt, const QString& modifiedAt);
 
     void setCategories(const QStringList& categories);
+    /// Lowest FreeDi version the macro needs (manifest field min_freedi); empty for any.
+    void setMinFreedi(const QString& minFreedi);
     void clear();
 
     QString category() const;
@@ -29,6 +31,7 @@ class PropertiesPanel : public QWidget {
 
   signals:
     void metadataChanged(const QString& category, const QString& description);
+    void minFreediChanged(const QString& minFreedi);
 
   private slots:
     void onCategoryChanged();
@@ -42,6 +45,9 @@ class PropertiesPanel : public QWidget {
     QLabel* m_versionLabel;
     QLabel* m_createdLabel;
     QLabel* m_modifiedLabel;
+    QLineEdit* m_minFreediEdit;
+    QString m_shownCategory; ///< category as last loaded or emitted
+    QString m_shownMinFreedi;
     bool m_blockSignals{false};
 };
 

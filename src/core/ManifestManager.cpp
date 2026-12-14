@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "core/ManifestManager.h"
+#include "core/MacroText.h"
 
 #include <QDateTime>
 #include <QFile>
@@ -13,6 +14,11 @@
 namespace kmm {
 
 // ── conversion helpers ────────────────────────────────────────────────────────
+// The macro updater offers a macro only when its version is new, and calls a printer's macro
+// "locally modified" when its text matches neither checksum_sha256 nor previous_checksums.
+// Compared with the state last synced from the repository (published*), a changed text
+// therefore gets a new version and the old checksum moves to previous_checksums; an unchanged
+// text keeps both, otherwise every printer would be offered it again.
 static ManifestEntry entryFromMacro(const Macro& m, const QString& vendor, const QString& model) {
     ManifestEntry e;
     e.macroName = m.macroName;
@@ -21,6 +27,25 @@ static ManifestEntry entryFromMacro(const Macro& m, const QString& vendor, const
     e.file = QString("%1/%2/%3.macro").arg(vendor, model, m.macroName);
     e.category = m.category;
     e.description = m.description;
+    e.type = macro_text::kindOf(m.gcodeContent);
+    e.minFreedi = m.minFreedi;
+    e.checksum = macro_text::checksum(m.gcodeContent);
+    e.hasPreviousChecksums = true;
+
+    QStringList previous = m.previousChecksums;
+    if (!m.publishedChecksum.isEmpty()) {
+        if (m.publishedChecksum == e.checksum) {
+            if (!m.publishedVersion.isEmpty())
+                e.version = m.publishedVersion;
+        } else {
+            if (!previous.contains(m.publishedChecksum))
+                previous << m.publishedChecksum;
+            if (m.version.isEmpty() || m.version == m.publishedVersion)
+                e.version = QDateTime::currentDateTimeUtc().toString("yyyy-MM-dd");
+        }
+    }
+    previous.removeAll(e.checksum);
+    e.previousChecksums = previous;
     return e;
 }
 
@@ -43,6 +68,12 @@ static ManifestEntry entryFromJson(const QJsonObject& obj) {
     e.file = obj.value("file").toString();
     e.category = obj.value("category").toString();
     e.description = obj.value("description").toString();
+    e.type = obj.value("type").toString(macro_text::GCODE_MACRO);
+    e.minFreedi = obj.value("min_freedi").toString();
+    e.checksum = obj.value("checksum_sha256").toString();
+    e.hasPreviousChecksums = obj.contains("previous_checksums");
+    for (const QJsonValue& v : obj.value("previous_checksums").toArray())
+        e.previousChecksums << v.toString();
     return e;
 }
 
@@ -61,18 +92,22 @@ Manifest ManifestManager::createManifest(const QString& vendor, const QString& m
 
 Manifest ManifestManager::updateManifest(const Manifest& existing, const QList<Macro>& newMacros,
                                          const QString& vendor, const QString& model) {
-    // Build name → entry map from the existing manifest.
-    QHash<QString, ManifestEntry> map;
-    for (const auto& e : existing.macros)
-        map[e.macroName] = e;
-
-    for (const auto& m : newMacros)
-        map[m.macroName] = entryFromMacro(m, vendor, model);
-
+    // Replace entries in place and append new ones, so the order users chose stays.
     Manifest updated = existing;
-    updated.macros.clear();
-    for (const auto& e : map)
-        updated.macros.append(e);
+    updated.manifestVersion = MANIFEST_VERSION;
+    for (const auto& m : newMacros) {
+        const ManifestEntry entry = entryFromMacro(m, vendor, model);
+        bool replaced = false;
+        for (auto& e : updated.macros) {
+            if (e.macroName == entry.macroName) {
+                e = entry;
+                replaced = true;
+                break;
+            }
+        }
+        if (!replaced)
+            updated.macros.append(entry);
+    }
     updated.updated = QDateTime::currentDateTimeUtc();
     return updated;
 }
@@ -101,7 +136,18 @@ QByteArray ManifestManager::toJson(const Manifest& manifest) {
         // Build entry lines – match legacy field order exactly.
         QStringList lines;
         lines << "      \"macro_name\": " + jsonStr(e.macroName);
+        lines << "      \"type\": " + jsonStr(e.type.isEmpty() ? macro_text::GCODE_MACRO : e.type);
         lines << "      \"version\": " + jsonStr(e.version);
+        if (!e.minFreedi.isEmpty())
+            lines << "      \"min_freedi\": " + jsonStr(e.minFreedi);
+        if (!e.checksum.isEmpty())
+            lines << "      \"checksum_sha256\": " + jsonStr(e.checksum);
+        if (e.hasPreviousChecksums) {
+            QStringList quoted;
+            for (const auto& c : e.previousChecksums)
+                quoted << jsonStr(c);
+            lines << "      \"previous_checksums\": [" + quoted.join(", ") + "]";
+        }
         lines << "      \"source_file\": " + jsonStr(e.sourceFile);
         lines << "      \"file\": " + jsonStr(e.file);
         if (!e.category.isEmpty())

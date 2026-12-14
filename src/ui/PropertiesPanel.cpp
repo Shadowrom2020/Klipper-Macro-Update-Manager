@@ -29,6 +29,10 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     m_versionLabel = new QLabel(this);
     m_createdLabel = new QLabel(this);
     m_modifiedLabel = new QLabel(this);
+    m_minFreediEdit = new QLineEdit(this);
+    m_minFreediEdit->setPlaceholderText("any");
+    m_minFreediEdit->setToolTip("Lowest FreeDi version this macro works with, e.g. 3.00.\n"
+                                "Printers with an older FreeDi are not offered the update.");
 
     auto* descriptionContainer = new QWidget(this);
     auto* descriptionLayout = new QVBoxLayout(descriptionContainer);
@@ -44,14 +48,25 @@ PropertiesPanel::PropertiesPanel(QWidget* parent) : QWidget(parent) {
     form->addRow("Category:", m_categoryCombo);
     form->addRow("Description:", descriptionContainer);
     form->addRow("Version:", m_versionLabel);
+    form->addRow("Min. FreeDi:", m_minFreediEdit);
     form->addRow("Created:", m_createdLabel);
     form->addRow("Modified:", m_modifiedLabel);
 
     layout->addWidget(group);
     layout->addStretch();
 
-    connect(m_categoryCombo, &QComboBox::currentTextChanged, this,
+    // Commit a category when it is picked or typed and confirmed, not on every keystroke:
+    // each change creates the category, so typing "Basic" used to leave "B", "Ba", … behind.
+    connect(m_categoryCombo, &QComboBox::activated, this, &PropertiesPanel::onCategoryChanged);
+    connect(m_categoryCombo->lineEdit(), &QLineEdit::editingFinished, this,
             &PropertiesPanel::onCategoryChanged);
+    connect(m_minFreediEdit, &QLineEdit::editingFinished, this, [this] {
+        const QString value = m_minFreediEdit->text().trimmed();
+        if (m_blockSignals || value == m_shownMinFreedi)
+            return;
+        m_shownMinFreedi = value;
+        emit minFreediChanged(value);
+    });
     connect(m_editDescriptionButton, &QPushButton::clicked, this,
             &PropertiesPanel::onEditDescriptionClicked);
 }
@@ -84,6 +99,14 @@ void PropertiesPanel::setMacro(const QString& name, const QString& cat, const QS
     m_versionLabel->setText(version);
     m_createdLabel->setText(createdAt);
     m_modifiedLabel->setText(modifiedAt);
+    m_shownCategory = cat.trimmed();
+    m_blockSignals = false;
+}
+
+void PropertiesPanel::setMinFreedi(const QString& minFreedi) {
+    m_blockSignals = true;
+    m_minFreediEdit->setText(minFreedi);
+    m_shownMinFreedi = minFreedi.trimmed();
     m_blockSignals = false;
 }
 
@@ -95,6 +118,9 @@ void PropertiesPanel::clear() {
     m_versionLabel->clear();
     m_createdLabel->clear();
     m_modifiedLabel->clear();
+    m_minFreediEdit->clear();
+    m_shownCategory.clear();
+    m_shownMinFreedi.clear();
     m_blockSignals = false;
 }
 
@@ -106,8 +132,10 @@ QString PropertiesPanel::description() const {
 }
 
 void PropertiesPanel::onCategoryChanged() {
-    if (!m_blockSignals)
-        emit metadataChanged(category(), description());
+    if (m_blockSignals || category() == m_shownCategory)
+        return;
+    m_shownCategory = category();
+    emit metadataChanged(category(), description());
 }
 
 void PropertiesPanel::onEditDescriptionClicked() {

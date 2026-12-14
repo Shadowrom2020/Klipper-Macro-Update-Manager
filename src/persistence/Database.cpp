@@ -169,6 +169,37 @@ void Database::runMigrations() {
         exec("ALTER TABLE macros ADD COLUMN description TEXT");
     if (!hasColumn("github_state", "target_repo"))
         exec("ALTER TABLE github_state ADD COLUMN target_repo TEXT");
+    if (!hasColumn("macros", "min_freedi"))
+        exec("ALTER TABLE macros ADD COLUMN min_freedi TEXT");
+    if (!hasColumn("macros", "published_checksum"))
+        exec("ALTER TABLE macros ADD COLUMN published_checksum TEXT");
+    if (!hasColumn("macros", "published_version"))
+        exec("ALTER TABLE macros ADD COLUMN published_version TEXT");
+    if (!hasColumn("macros", "previous_checksums"))
+        exec("ALTER TABLE macros ADD COLUMN previous_checksums TEXT");
+    if (!hasColumn("macros", "sort_order")) {
+        exec("ALTER TABLE macros ADD COLUMN sort_order INTEGER DEFAULT 0");
+        // keep the order users saw so far: newest first
+        exec(R"SQL(
+            UPDATE macros SET sort_order = (
+                SELECT COUNT(*) FROM macros AS o
+                WHERE o.project_id = macros.project_id
+                  AND (o.created_at > macros.created_at
+                       OR (o.created_at = macros.created_at AND o.id > macros.id))
+            )
+        )SQL");
+    }
+    if (!hasColumn("categories", "sort_order")) {
+        exec("ALTER TABLE categories ADD COLUMN sort_order INTEGER DEFAULT 0");
+        // keep the alphabetical order users saw so far
+        exec(R"SQL(
+            UPDATE categories SET sort_order = (
+                SELECT COUNT(*) FROM categories AS o
+                WHERE LOWER(o.name) < LOWER(categories.name)
+                   OR (LOWER(o.name) = LOWER(categories.name) AND o.name < categories.name)
+            )
+        )SQL");
+    }
 
     // Back-fill categories from existing macro rows.
     exec(R"SQL(

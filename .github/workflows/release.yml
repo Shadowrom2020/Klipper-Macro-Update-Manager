@@ -193,9 +193,9 @@ jobs:
             throw "Could not find vcpkg runtime DLL directory at $vcpkgBin"
           }
 
-          $dlls = Get-ChildItem -Path $vcpkgBin -Filter '*.dll' | Where-Object {
-            $_.Name -eq 'sqlite3.dll' -or $_.Name -match '^z.*\.dll$'
-          }
+          # Take every DLL vcpkg built: since zlib 1.4 the file is libz.dll,
+          # not zlib1.dll, and a name filter silently dropped it.
+          $dlls = Get-ChildItem -Path $vcpkgBin -Filter '*.dll'
 
           if (-not $dlls) {
             throw "No vcpkg runtime DLLs were found in $vcpkgBin"
@@ -203,12 +203,27 @@ jobs:
 
           Copy-Item -Force -Path $dlls.FullName -Destination install\bin\
 
+      - name: Bundle MSVC runtime DLLs
+        run: |
+          # App-local runtime: a fresh Windows has no VC++ redistributable.
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -property installationPath
+          $crt = Get-ChildItem -Path (Join-Path $vs 'VC/Redist/MSVC') -Recurse -Filter 'vcruntime140.dll' |
+            Where-Object { $_.FullName -match '[\\/]x64[\\/]Microsoft\.VC\d+\.CRT[\\/]' } |
+            Sort-Object FullName | Select-Object -Last 1
+          if (-not $crt) { throw "Could not find the MSVC runtime under $vs" }
+          Write-Host "MSVC runtime from $($crt.DirectoryName)"
+          Get-ChildItem -Path $crt.DirectoryName -Filter '*.dll' | Copy-Item -Force -Destination install/bin/
+
       - name: Assemble portable layout
         run: |
           New-Item -ItemType Directory -Force -Path portable | Out-Null
           Copy-Item -Recurse -Force install\bin\* portable\
           New-Item -ItemType Directory -Force -Path portable\data\.config\klipper-macro-manager | Out-Null
           Set-Content -Path portable\portable.mode -Value "1" -Encoding ascii
+
+      - name: Check that every needed DLL is bundled
+        run: python scripts/check-windows-deps.py portable
 
       - name: Create ZIP
         run: |

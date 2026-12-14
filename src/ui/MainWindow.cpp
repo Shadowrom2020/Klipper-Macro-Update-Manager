@@ -28,6 +28,7 @@
 #include <QStyle>
 #include <QTextCursor>
 #include <QThread>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <functional>
@@ -189,6 +190,22 @@ void MainWindow::setupUi() {
     connect(m_explorer, &ProjectExplorer::macroSelected, this, &MainWindow::onMacroSelected);
     connect(m_editor, &MacroEditorWidget::macroSaved, this, &MainWindow::onMacroSaved);
     connect(m_properties, &PropertiesPanel::metadataChanged, this, &MainWindow::onMetadataChanged);
+    connect(m_properties, &PropertiesPanel::minFreediChanged, this, [this](const QString& value) {
+        if (!m_currentMacroId)
+            return;
+        m_pm.setMinFreedi(*m_currentMacroId, value);
+        m_statusLabel->setText("Minimum FreeDi version updated");
+    });
+    // categories or a macro's category changed in the tree: update the panel, keep the editor
+    connect(m_explorer, &ProjectExplorer::structureChanged, this, [this] {
+        refreshCategories();
+        if (!m_currentMacroId)
+            return;
+        if (auto mac = m_pm.getMacro(*m_currentMacroId))
+            m_properties->setMacro(mac->macroName, mac->category, mac->description, mac->version,
+                                   mac->createdAt.toString(Qt::ISODate),
+                                   mac->modifiedAt.toString(Qt::ISODate));
+    });
 }
 
 void MainWindow::setupMenus() {
@@ -389,6 +406,7 @@ void MainWindow::onMetadataChanged(const QString& category, const QString& descr
     m_pm.updateMacro(*m_currentMacroId, std::nullopt, std::nullopt, category, description);
     m_pm.addCategory(category);
     refreshCategories();
+    m_explorer->refresh(); // the macro may now sit in another category
     m_statusLabel->setText("Macro metadata updated");
 }
 
@@ -415,12 +433,15 @@ void MainWindow::onMacroSelected(int macroId) {
         if (guess) {
             m_pm.updateMacro(macroId, std::nullopt, std::nullopt, *guess);
             mac->category = *guess;
+            // move it in the tree, but not while the tree is still handling the click
+            QTimer::singleShot(0, m_explorer, &ProjectExplorer::refresh);
         }
     }
 
     m_properties->setMacro(mac->macroName, mac->category, mac->description, mac->version,
                            mac->createdAt.toString(Qt::ISODate),
                            mac->modifiedAt.toString(Qt::ISODate));
+    m_properties->setMinFreedi(mac->minFreedi);
 }
 
 // ── GitHub handlers ───────────────────────────────────────────────────────────

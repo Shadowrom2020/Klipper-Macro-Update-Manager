@@ -11,7 +11,8 @@ namespace kmm {
 
 class ManifestManager {
   public:
-    static constexpr const char* MANIFEST_VERSION = "1";
+    /// 2: entries carry type, checksum_sha256, previous_checksums and min_freedi.
+    static constexpr const char* MANIFEST_VERSION = "2";
 
     static Manifest createManifest(const QString& vendor, const QString& model,
                                    const QList<Macro>& macros);

@@ -47,6 +47,20 @@ class ProjectManager {
     guessCategoryForMacro(const QString& macroName,
                           std::optional<int> excludeProjectId = std::nullopt);
     int guessAndApplyCategoriesForAll();
+    /// Store the order of the categories; names not yet known are created.
+    void setCategoryOrder(const QStringList& names);
+    /// Rename a category and move its macros along. Throws if @p newName exists.
+    bool renameCategory(const QString& oldName, const QString& newName);
+    /// Delete a category; its macros become uncategorized.
+    bool deleteCategory(const QString& name);
+
+    // ── Order and repository state ──────────────────────────────────────────
+    /// Give macros their category and position: index in the list = sort order.
+    void placeMacros(const QList<QPair<int, QString>>& macrosInOrder);
+    void setMinFreedi(int macroId, const QString& minFreedi);
+    /// Remember the macro as it stands in the repository (set by a sync).
+    void setPublishedState(int macroId, const QString& checksum, const QString& version,
+                           const QStringList& previousChecksums, const QString& minFreedi);
 
   private:
     static QString currentVersionString();

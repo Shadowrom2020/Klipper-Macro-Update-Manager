@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #include "github/PRWorkflow.h"
+#include "core/MacroText.h"
 
 #include <QDir>
 #include <QEventLoop>
@@ -489,8 +490,14 @@ int PRWorkflow::syncFromRemote(ProgressCallback progress) {
                                                manifest->vendor, manifest->model);
             }
 
-            // Sync macros
+            // Sync macros. The manifest order becomes the order in the tree; the repository
+            // state is remembered so the next publish keeps versions and previous_checksums.
+            QStringList categoryOrder = m_pm.listCategories();
+            QList<QPair<int, QString>> placement;
             for (const auto& entry : manifest->macros) {
+                if (!entry.category.trimmed().isEmpty() &&
+                    !categoryOrder.contains(entry.category.trimmed()))
+                    categoryOrder << entry.category.trimmed();
                 // Find existing macro by name in this project
                 auto projectMacros = m_pm.listMacros(projectId);
                 int existingMacroId = -1;
@@ -521,18 +528,27 @@ int PRWorkflow::syncFromRemote(ProgressCallback progress) {
                 if (existingMacroId == -1) {
                     // Create new macro
                     try {
-                        m_pm.createMacro(projectId, entry.macroName, macroContent, entry.sourceFile,
-                                         entry.category, entry.description, entry.version);
+                        existingMacroId = m_pm.createMacro(projectId, entry.macroName, macroContent,
+                                                           entry.sourceFile, entry.category,
+                                                           entry.description, entry.version);
                         ++syncedCount;
                     } catch (const std::exception& e) {
                         // Skip if macro creation fails (e.g., duplicate)
+                        continue;
                     }
                 } else {
                     // Update existing macro
                     m_pm.updateMacro(existingMacroId, macroContent, entry.sourceFile,
                                      entry.category, entry.description, entry.version);
                 }
+                const QString repoChecksum =
+                    entry.checksum.isEmpty() ? macro_text::checksum(macroContent) : entry.checksum;
+                m_pm.setPublishedState(existingMacroId, repoChecksum, entry.version,
+                                       entry.previousChecksums, entry.minFreedi);
+                placement.append({existingMacroId, entry.category});
             }
+            m_pm.setCategoryOrder(categoryOrder);
+            m_pm.placeMacros(placement);
         }
     }
 

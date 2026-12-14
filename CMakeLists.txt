@@ -59,6 +59,7 @@ set(SOURCES
     src/core/ProjectManager.cpp
     src/core/MacroValidator.cpp
     src/core/ImportExport.cpp
+    src/core/MacroText.cpp
     src/core/ManifestManager.cpp
     src/core/TemplateLibrary.cpp
 
